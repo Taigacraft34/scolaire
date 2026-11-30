@@ -12,6 +12,8 @@ export default auth((request) => {
     // Protegees par leur propre secret partage (voir les routes), pas par une session ZITADEL.
     pathname.startsWith("/api/notifications/verifier") ||
     pathname.startsWith("/api/synchronisation/verifier") ||
+    // API appelée par Hub : jeton de service + identifiant ZITADEL (voir lib/hub/authentification.ts).
+    pathname.startsWith("/api/v1/hub/") ||
     // Appelee par ZITADEL (deconnexion back-channel), authentifiee par la signature du logout_token.
     pathname === "/api/zitadel/deconnexion";
 

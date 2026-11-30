@@ -29,6 +29,7 @@ et `NOTIFICATIONS_CRON_SECRET`. Résumé :
 | `SCOLENGO_ENCRYPTION_KEY` | Clé AES-256-GCM pour chiffrer le token Scolengo en base |
 | `NOTIFICATIONS_CRON_SECRET` | Jeton `Bearer` attendu par les deux routes cron (voir plus bas) |
 | `SMTP_HOST/PORT/USER/PASSWORD/FROM` | Envoi des rappels par email |
+| `HUB_SERVICE_TOKEN` | Facultatif : jeton de l'API appelée par Hub (vide = désactivée, voir plus bas) |
 | `STORAGE_DIR` | Dossier de stockage des fichiers uploadés (défaut : `./storage`) |
 
 ## Premier déploiement
@@ -91,11 +92,40 @@ Deux routes internes doivent être appelées régulièrement par un cron externe
 npm run dev    # http://localhost:3000, Turbopack
 npm run lint
 npx tsc --noEmit
+npm test       # Vitest : tests unitaires
+# + tests d'intégration sur une base dédiée (nom terminé par _test, créée si besoin) :
+SCOLAIRE_TEST_DATABASE_URL=postgresql://user:mdp@localhost:5432/scolaire_test npm test
 ```
 
 Pour ouvrir l'app depuis un téléphone sur le réseau local pendant le dev,
 adapter la liste `allowedDevOrigins` dans `next.config.ts` à l'adresse IP
 affichée par `next dev` (ligne "Network").
+
+## API pour Hub (facultative)
+
+[Hub](https://github.com/Taigacraft34/hub) affiche les données scolaires dans
+son propre design en appelant une API machine-à-machine (ADR-0003 de Hub) :
+
+| Route | Rôle |
+| --- | --- |
+| `GET /api/v1/hub/etat` | Connexion MBN, dernière synchronisation |
+| `GET /api/v1/hub/devoirs?jours=7` | Devoirs des prochains jours + devoirs en retard |
+| `GET /api/v1/hub/controles?jours=14` | Contrôles à venir (faux positifs exclus) |
+| `GET /api/v1/hub/seances?jour=AAAA-MM-JJ` | Emploi du temps d'un jour |
+| `GET /api/v1/hub/rappels?jour=AAAA-MM-JJ` | Rappels personnalisés d'un jour |
+
+- **Désactivée par défaut** : sans `HUB_SERVICE_TOKEN`, ces routes répondent 404.
+  Scolaire ne dépend jamais de Hub (allumé, éteint ou absent).
+- **Authentification** : `Authorization: Bearer <HUB_SERVICE_TOKEN>` (comparé en
+  temps constant) et `X-Zitadel-Sub` (identifiant ZITADEL de l'utilisateur,
+  le même dans les deux applications). L'API ne crée jamais de compte :
+  `no_scolaire_account` (404) si l'utilisateur ne s'est jamais connecté ici,
+  `account_disabled` (403) si son compte est désactivé.
+- **Réseau local uniquement** : toute requête arrivée par le tunnel Cloudflare
+  (en-tête `CF-Connecting-IP`) reçoit 404, même avec le bon jeton.
+- Les jours sont calculés dans le fuseau de l'utilisateur (`fuseauHoraire`).
+- **Un seul processus scolaire** doit tourner : le verrou qui protège le jeton
+  Scolengo (à usage unique) est en mémoire.
 
 ## Documentation du projet
 
