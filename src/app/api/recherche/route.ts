@@ -83,6 +83,7 @@ export async function GET(request: Request) {
     prisma.controle.findMany({
       where: {
         utilisateurId,
+        fauxPositif: false,
         OR: [
           { chapitreLibre: contient },
           { commentaire: contient },

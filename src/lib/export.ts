@@ -78,7 +78,7 @@ export async function construireExport(utilisateurId: string, portee: PorteeExpo
 
     const [devoirs, controles, notes] = await Promise.all([
       prisma.devoir.findMany({ where: { utilisateurId }, include: { documents: true } }),
-      prisma.controle.findMany({ where: { utilisateurId }, include: { documents: true } }),
+      prisma.controle.findMany({ where: { utilisateurId, fauxPositif: false }, include: { documents: true } }),
       prisma.note.findMany({ where: { utilisateurId }, include: { copies: { include: { documents: true } } } }),
     ]);
 

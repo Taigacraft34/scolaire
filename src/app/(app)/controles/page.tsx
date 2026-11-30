@@ -4,6 +4,7 @@ import { libelleStatutControle } from "@/lib/libelles";
 import { FormulaireSynchronisation } from "@/components/FormulaireSynchronisation";
 import { ChampsControle } from "@/components/ChampsControle";
 import { BoutonSupprimer } from "@/components/BoutonSupprimer";
+import { BoutonFauxPositif } from "@/components/BoutonFauxPositif";
 import { BoutonSoumission } from "@/components/BoutonSoumission";
 import { ModifierControle } from "@/components/ModifierControle";
 import { MiseEnAvantRecherche } from "@/components/MiseEnAvantRecherche";
@@ -12,21 +13,23 @@ import { IconeCroix } from "@/components/Icone";
 import { blocChamp, boutonEncadre, boutonPrincipal, boutonSecondaire, champ, encart, etiquette, label, rangeeChamps, titrePage, titreSection } from "@/lib/ui";
 import Link from "next/link";
 import {
+  annulerFauxPositifControle,
   creerControleManuel,
   delierChapitreDuControle,
   lierChapitreAuControle,
   lierDevoirAuControle,
+  marquerFauxPositifControle,
   supprimerControle,
 } from "./actions";
 
 export default async function PageControles({
   searchParams,
 }: {
-  searchParams: Promise<{ erreur?: string; passes?: string; focus?: string }>;
+  searchParams: Promise<{ erreur?: string; passes?: string; fauxPositifs?: string; focus?: string }>;
 }) {
   const session = await auth();
   const utilisateurId = session!.user.id;
-  const { erreur, passes, focus } = await searchParams;
+  const { erreur, passes, fauxPositifs, focus } = await searchParams;
 
   const debutAujourdhui = new Date();
   debutAujourdhui.setHours(0, 0, 0, 0);
@@ -34,9 +37,13 @@ export default async function PageControles({
   // Même système que les devoirs : les contrôles passés sont masqués, sauf à
   // la demande (?passes=1) ou quand la recherche pointe vers l'un d'eux.
   const controleFocus = focus
-    ? await prisma.controle.findFirst({ where: { id: focus, utilisateurId }, select: { date: true } })
+    ? await prisma.controle.findFirst({
+        where: { id: focus, utilisateurId, fauxPositif: false },
+        select: { date: true },
+      })
     : null;
   const afficherPasses = passes === "1" || (controleFocus ? controleFocus.date < debutAujourdhui : false);
+  const afficherFauxPositifs = fauxPositifs === "1";
 
   const inclure = {
     matiere: true,
@@ -44,6 +51,18 @@ export default async function PageControles({
     devoirSource: { include: { matiere: true } },
     chapitres: { include: { chapitre: { include: { matiere: true } } } },
   } as const;
+
+  const [fauxPositifsCount, fauxPositifsListe] = await Promise.all([
+    prisma.controle.count({ where: { utilisateurId, fauxPositif: true } }),
+    afficherFauxPositifs
+      ? prisma.controle.findMany({
+          where: { utilisateurId, fauxPositif: true },
+          include: { matiere: true },
+          orderBy: { date: "desc" },
+          take: 200,
+        })
+      : Promise.resolve([]),
+  ]);
 
   const [
     utilisateur,
@@ -55,15 +74,15 @@ export default async function PageControles({
       prisma.utilisateur.findUnique({ where: { id: utilisateurId }, select: { modeDeveloppeur: true } }),
       // Les plus proches en haut.
       prisma.controle.findMany({
-        where: { utilisateurId, date: { gte: debutAujourdhui } },
+        where: { utilisateurId, date: { gte: debutAujourdhui }, fauxPositif: false },
         include: inclure,
         orderBy: { date: "asc" },
         take: 200,
       }),
-      prisma.controle.count({ where: { utilisateurId, date: { lt: debutAujourdhui } } }),
+      prisma.controle.count({ where: { utilisateurId, date: { lt: debutAujourdhui }, fauxPositif: false } }),
       afficherPasses
         ? prisma.controle.findMany({
-            where: { utilisateurId, date: { lt: debutAujourdhui } },
+            where: { utilisateurId, date: { lt: debutAujourdhui }, fauxPositif: false },
             include: inclure,
             orderBy: { date: "desc" },
             take: 200,
@@ -113,6 +132,12 @@ export default async function PageControles({
                 <span className="tabulaire font-mono text-xs text-ink-soft">
                   {controle.date.toLocaleDateString("fr-FR")}
                 </span>
+                {controle.type === "AUTOMATIQUE" && (
+                  <form action={marquerFauxPositifControle}>
+                    <input type="hidden" name="controleId" value={controle.id} />
+                    <BoutonFauxPositif />
+                  </form>
+                )}
                 <form action={supprimerControle}>
                   <input type="hidden" name="controleId" value={controle.id} />
                   <BoutonSupprimer libelle="Supprimer le contrôle" />
@@ -290,6 +315,44 @@ export default async function PageControles({
                 ? "Masquer les contrôles passés"
                 : `Voir les contrôles passés (${controlesPassesCount})`}
             </Link>
+          )}
+        </div>
+      )}
+
+      {fauxPositifsCount > 0 && (
+        <div className="flex flex-col gap-[var(--carreau)]">
+          <Link
+            href={afficherFauxPositifs ? "/controles" : "/controles?fauxPositifs=1"}
+            className={boutonSecondaire + " self-start"}
+          >
+            {afficherFauxPositifs
+              ? "Masquer les faux positifs"
+              : `Voir les faux positifs (${fauxPositifsCount})`}
+          </Link>
+
+          {afficherFauxPositifs && (
+            <section className="flex flex-col">
+              <h2 className={titreSection + " mb-1"}>Faux positifs</h2>
+              <ul className="flex flex-col gap-[var(--carreau)]">
+                {fauxPositifsListe.map((controle) => (
+                  <li key={controle.id} className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 font-display text-lg leading-[var(--carreau)] text-ink">
+                      <span className="text-ink-blue">{controle.matiere.nom}</span>
+                      {controle.chapitreLibre ? ` — ${controle.chapitreLibre}` : ""}
+                      <span className="ml-2 tabulaire font-mono text-xs text-ink-soft">
+                        {controle.date.toLocaleDateString("fr-FR")}
+                      </span>
+                    </p>
+                    <form action={annulerFauxPositifControle}>
+                      <input type="hidden" name="controleId" value={controle.id} />
+                      <BoutonSoumission texteChargement="…" className={boutonEncadre + " text-xs"}>
+                        Annuler
+                      </BoutonSoumission>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       )}

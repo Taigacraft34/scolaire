@@ -258,6 +258,11 @@ model Controle {
   statut     StatutControle @default(A_VENIR)
   type       TypeControle   @default(MANUEL)
 
+  // Marque un controle (typiquement AUTOMATIQUE) comme non pertinent : masque
+  // des listes et de la recherche, mais la ligne (et son devoirSourceId) est
+  // conservee pour qu'une synchronisation future ne le recree pas.
+  fauxPositif Boolean @default(false)
+
   note      Note?
   chapitres ControleChapitre[]
   documents Document[]

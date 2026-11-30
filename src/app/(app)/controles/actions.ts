@@ -192,3 +192,47 @@ export async function supprimerControle(formData: FormData) {
   revalidatePath("/devoirs");
   redirect("/controles");
 }
+
+// Contrairement a supprimerControle (suppression definitive), la ligne est
+// conservee avec son devoirSourceId intact : la synchronisation continuera a
+// la trouver et ne recreera donc jamais ce controle AUTOMATIQUE depuis le
+// devoir correspondant. Le controle est simplement masque des listes.
+export async function marquerFauxPositifControle(formData: FormData) {
+  const session = await auth();
+  if (!session?.user) redirect("/connexion");
+
+  const controleId = String(formData.get("controleId") ?? "").trim();
+  if (!controleId) redirect("/controles");
+
+  await prisma.controle.updateMany({
+    where: { id: controleId, utilisateurId: session.user.id },
+    data: { fauxPositif: true },
+  });
+
+  revalidatePath("/controles");
+  revalidatePath("/devoirs");
+  revalidatePath("/");
+  revalidatePath("/calendrier");
+  revalidatePath("/emploi-du-temps");
+  redirect("/controles?fauxPositifs=1");
+}
+
+export async function annulerFauxPositifControle(formData: FormData) {
+  const session = await auth();
+  if (!session?.user) redirect("/connexion");
+
+  const controleId = String(formData.get("controleId") ?? "").trim();
+  if (!controleId) redirect("/controles");
+
+  await prisma.controle.updateMany({
+    where: { id: controleId, utilisateurId: session.user.id },
+    data: { fauxPositif: false },
+  });
+
+  revalidatePath("/controles");
+  revalidatePath("/devoirs");
+  revalidatePath("/");
+  revalidatePath("/calendrier");
+  revalidatePath("/emploi-du-temps");
+  redirect("/controles?fauxPositifs=1");
+}

@@ -147,7 +147,7 @@ export default async function PageEmploiDuTemps({
       include: { matiere: true },
     }),
     prisma.controle.findMany({
-      where: { utilisateurId, ...bornesEcheance },
+      where: { utilisateurId, fauxPositif: false, ...bornesEcheance },
       include: { matiere: true },
     }),
     prisma.synchronisation.findFirst({ where: { utilisateurId }, orderBy: { demarreeLe: "desc" } }),

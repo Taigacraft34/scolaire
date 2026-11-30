@@ -89,7 +89,7 @@ export default async function PageTableauDeBord() {
       include: { matiere: true },
     }),
     prisma.controle.findMany({
-      where: { utilisateurId, date: { gte: debutAuj } },
+      where: { utilisateurId, fauxPositif: false, date: { gte: debutAuj } },
       orderBy: { date: "asc" },
       take: 12,
       include: { matiere: true, chapitres: { include: { chapitre: true } } },

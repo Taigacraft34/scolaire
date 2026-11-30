@@ -239,54 +239,74 @@ async function executerSynchronisation(utilisateurId: string, options: OptionsSy
           );
 
           for (const evaluation of service.evaluations ?? []) {
-            const resultat = evaluation.evaluationResult;
-            if (!resultat || resultat.mark === null || resultat.mark === undefined) continue;
+            // Chaque evaluation est isolee dans son propre try/catch : une
+            // note malformee (ex: un marquage "non note" atypique cote API,
+            // non officielle et donc pas totalement fiable) ne doit jamais
+            // interrompre le traitement des evaluations suivantes - avant ce
+            // correctif, une exception ici remontait jusqu'au catch de la
+            // periode entiere et bloquait silencieusement toutes les notes
+            // restantes de cette periode, a chaque synchronisation.
+            try {
+              const resultat = evaluation.evaluationResult;
+              if (!resultat || resultat.mark === null || resultat.mark === undefined) continue;
 
-            const donneesNote = {
-              utilisateurId,
-              matiereId: matiere.id,
-              date: evaluation.dateTime ? new Date(evaluation.dateTime) : new Date(),
-              noteObtenue: resultat.mark,
-              noteMaximale: evaluation.scale ?? evaluation.max ?? 20,
-              coefficient: evaluation.coefficient ?? service.coefficient ?? 1,
-              moyenneClasse: evaluation.average ?? service.average ?? null,
-              commentaire: resultat.comment ?? null,
-              provenance: "MBN" as const,
-              externalId: evaluation.id,
-            };
+              // Garde-fou : l'API n'etant pas officielle, un "mark" non
+              // numerique (chaine, NaN...) ne doit pas faire planter l'ecriture
+              // en base (noteObtenue est un Float) - on l'ignore plutot.
+              const noteObtenue = Number(resultat.mark);
+              if (!Number.isFinite(noteObtenue)) continue;
 
-            const noteExistante = await prisma.note.findFirst({
-              where: { utilisateurId, externalId: evaluation.id },
-            });
+              const donneesNote = {
+                utilisateurId,
+                matiereId: matiere.id,
+                date: evaluation.dateTime ? new Date(evaluation.dateTime) : new Date(),
+                noteObtenue,
+                noteMaximale: evaluation.scale ?? evaluation.max ?? 20,
+                coefficient: evaluation.coefficient ?? service.coefficient ?? 1,
+                moyenneClasse: evaluation.average ?? service.average ?? null,
+                commentaire: resultat.comment ?? null,
+                provenance: "MBN" as const,
+                externalId: evaluation.id,
+              };
 
-            const noteEnregistree = noteExistante
-              ? await prisma.note.update({ where: { id: noteExistante.id }, data: donneesNote })
-              : await prisma.note.create({ data: donneesNote });
-
-            elementsImportes++;
-
-            // Liaison automatique note <-> controle (section 10) : meme matiere, meme jour, pas encore liee.
-            if (!noteExistante?.controleId) {
-              const debutJournee = new Date(donneesNote.date);
-              debutJournee.setHours(0, 0, 0, 0);
-              const finJournee = new Date(donneesNote.date);
-              finJournee.setHours(23, 59, 59, 999);
-
-              const controleCorrespondant = await prisma.controle.findFirst({
-                where: {
-                  utilisateurId,
-                  matiereId: matiere.id,
-                  date: { gte: debutJournee, lte: finJournee },
-                  note: null,
-                },
+              const noteExistante = await prisma.note.findFirst({
+                where: { utilisateurId, externalId: evaluation.id },
               });
 
-              if (controleCorrespondant) {
-                await prisma.note.update({
-                  where: { id: noteEnregistree.id },
-                  data: { controleId: controleCorrespondant.id },
+              const noteEnregistree = noteExistante
+                ? await prisma.note.update({ where: { id: noteExistante.id }, data: donneesNote })
+                : await prisma.note.create({ data: donneesNote });
+
+              elementsImportes++;
+
+              // Liaison automatique note <-> controle (section 10) : meme matiere, meme jour, pas encore liee.
+              if (!noteExistante?.controleId) {
+                const debutJournee = new Date(donneesNote.date);
+                debutJournee.setHours(0, 0, 0, 0);
+                const finJournee = new Date(donneesNote.date);
+                finJournee.setHours(23, 59, 59, 999);
+
+                const controleCorrespondant = await prisma.controle.findFirst({
+                  where: {
+                    utilisateurId,
+                    matiereId: matiere.id,
+                    fauxPositif: false,
+                    date: { gte: debutJournee, lte: finJournee },
+                    note: null,
+                  },
                 });
+
+                if (controleCorrespondant) {
+                  await prisma.note.update({
+                    where: { id: noteEnregistree.id },
+                    data: { controleId: controleCorrespondant.id },
+                  });
+                }
               }
+            } catch (e) {
+              erreurs.push(
+                `Note "${evaluation.id}" (${service.subject?.label ?? "matiere inconnue"}) : ${e instanceof Error ? e.message : String(e)}`,
+              );
             }
           }
         }

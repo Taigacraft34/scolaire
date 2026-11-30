@@ -50,6 +50,7 @@ export default async function PageCalendrier({
       : prisma.controle.findMany({
           where: {
             utilisateurId,
+            fauxPositif: false,
             date: { gte: debutGrille, lte: finGrille },
             ...(matiere ? { matiere: { nom: matiere } } : {}),
           },
