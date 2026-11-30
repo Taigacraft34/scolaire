@@ -16,7 +16,8 @@ export type CodeErreurHub =
   | "invalid_request"
   | "no_scolaire_account"
   | "account_disabled"
-  | "mbn_not_connected";
+  | "mbn_not_connected"
+  | "devoir_not_found";
 
 export interface UtilisateurHub {
   id: string;

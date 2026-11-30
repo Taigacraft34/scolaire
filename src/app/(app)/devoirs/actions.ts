@@ -7,8 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { trouverOuCreerMatiere } from "@/lib/matieres";
 import { cheminInterne } from "@/lib/redirection";
 import { synchroniserUtilisateur } from "@/lib/scolengo/sync";
-import { avecVerrouScolengo, getClientScolengo } from "@/lib/scolengo/client";
-import { genererRappelsPourDevoir, supprimerRappelsDevoirNonEnvoyes } from "@/lib/notifications/rappels";
+import { genererRappelsPourDevoir } from "@/lib/notifications/rappels";
+import { definirStatutDevoir } from "@/lib/services/devoirs";
 
 export async function lancerSynchronisation(formData: FormData) {
   const session = await auth();
@@ -75,53 +75,14 @@ export async function basculerStatutDevoir(formData: FormData) {
   // revenir. On limite aux chemins internes.
   const retour = cheminInterne(formData.get("retour"), "/devoirs");
 
-  const devoir = await prisma.devoir.findFirst({ where: { id: devoirId, utilisateurId: session.user.id } });
+  const devoir = await prisma.devoir.findFirst({
+    where: { id: devoirId, utilisateurId: session.user.id },
+    select: { statut: true },
+  });
   if (!devoir) redirect(retour);
 
-  const nouveauStatut = devoir.statut === "TERMINE" ? "A_FAIRE" : "TERMINE";
-
-  if (devoir.provenance === "MBN" && devoir.externalId) {
-    const externalId = devoir.externalId;
-    try {
-      // Meme verrou que la synchronisation : evite de rafraichir le token en
-      // parallele d'une synchro planifiee (voir avecVerrouScolengo).
-      await avecVerrouScolengo(session.user.id, async () => {
-        const client = await getClientScolengo(session.user.id);
-        if (client) {
-          // Includes vides : la reponse n'est pas utilisee, et l'include par
-          // defaut "teacher.person" fait planter le serveur Scolengo (voir
-          // le meme correctif dans sync.ts).
-          await client.patchHomeworkAssignment(
-            client.getTokenClaims().sub,
-            externalId,
-            { done: nouveauStatut === "TERMINE" },
-            undefined,
-            [],
-          );
-        }
-      });
-    } catch (e) {
-      await prisma.journal.create({
-        data: {
-          utilisateurId: session.user.id,
-          action: "ERREUR",
-          entiteType: "Devoir",
-          entiteId: devoir.id,
-          metadonnees: { erreur: e instanceof Error ? e.message : String(e), contexte: "patchHomeworkAssignment" },
-        },
-      });
-    }
-  }
-
-  await prisma.devoir.update({ where: { id: devoir.id }, data: { statut: nouveauStatut } });
-
-  // Un devoir fait n'a plus besoin de rappels ; s'il repasse "a faire" on les
-  // reprogramme (ceux dont l'echeance n'est pas deja passee).
-  if (nouveauStatut === "TERMINE") {
-    await supprimerRappelsDevoirNonEnvoyes(devoir.id);
-  } else {
-    await genererRappelsPourDevoir(devoir.id, session.user.id);
-  }
+  // Meme service que l'API Hub (report MBN sous verrou, rappels).
+  await definirStatutDevoir(session.user.id, devoirId, devoir.statut !== "TERMINE");
 
   revalidatePath("/devoirs");
   revalidatePath("/emploi-du-temps");

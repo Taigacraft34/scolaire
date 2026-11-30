@@ -113,6 +113,7 @@ son propre design en appelant une API machine-à-machine (ADR-0003 de Hub) :
 | `GET /api/v1/hub/controles?jours=14` | Contrôles à venir (faux positifs exclus) |
 | `GET /api/v1/hub/seances?jour=AAAA-MM-JJ` | Emploi du temps d'un jour |
 | `GET /api/v1/hub/rappels?jour=AAAA-MM-JJ` | Rappels personnalisés d'un jour |
+| `POST /api/v1/hub/devoirs/{id}/statut` | `{ "fait": true | false }` : coche ou décoche un devoir (report sur MBN sous le même verrou que la page Devoirs) |
 
 - **Désactivée par défaut** : sans `HUB_SERVICE_TOKEN`, ces routes répondent 404.
   Scolaire ne dépend jamais de Hub (allumé, éteint ou absent).
