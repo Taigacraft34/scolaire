@@ -128,6 +128,18 @@ son propre design en appelant une API machine-à-machine (ADR-0003 de Hub) :
 - **Un seul processus scolaire** doit tourner : le verrou qui protège le jeton
   Scolengo (à usage unique) est en mémoire.
 
+### Notifications unifiées (facultatives)
+
+Avec `HUB_URL` (adresse locale de Hub, ex. `http://127.0.0.1:3100`) en plus de
+`HUB_SERVICE_TOKEN`, scolaire confie chaque rappel à Hub
+(`POST {HUB_URL}/api/internal/notify`, délai de 3 s), qui l'envoie sur les
+canaux réglés dans Hub (préférences, heures calmes). Scolaire l'envoie
+elle-même, comme avant, si Hub est éteint ou injoignable, ne connaît pas
+l'élève, n'a pas le service Scolaire activé ou n'a aucun canal pour le livrer.
+La clé d'idempotence (`scolaire:notification:<id>`,
+`scolaire:rappel:<id>:<jour>`) est la même à chaque essai : jamais de doublon
+dans Hub. Sans `HUB_URL`, rien ne change.
+
 ## Documentation du projet
 
 - `PRODUCT.md` — périmètre produit, utilisateurs, principes.

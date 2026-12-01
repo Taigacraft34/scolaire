@@ -1,13 +1,30 @@
 import { prisma } from "@/lib/prisma";
 import type { CanalNotification } from "@/generated/prisma/client";
 import { partiesFuseau, jourSemaineFuseau } from "@/lib/fuseau";
+import { confierAHub } from "@/lib/hub/notifications";
 import { envoyerEmail } from "./email";
 import { envoyerGotify, envoyerNtfy, envoyerPushover } from "./providers";
 
 type UtilisateurNotifiable = {
+  zitadelSub: string;
   email: string;
   parametresNotif: { fournisseur: string; configuration: unknown }[];
 };
+
+// Notification d'un rappel : confiee a Hub s'il est configure et peut la
+// livrer (cle d'idempotence identique a chaque essai), sinon envoyee par
+// scolaire sur les canaux demandes (repli). Rien si aucun canal n'est demande.
+// Leve a la premiere erreur d'envoi.
+async function notifier(
+  utilisateur: UtilisateurNotifiable,
+  canaux: CanalNotification[],
+  contenu: { titre: string; message: string },
+  cle: string,
+) {
+  if (canaux.length === 0) return;
+  if (await confierAHub(utilisateur.zitadelSub, contenu, cle)) return;
+  await envoyerSurCanaux(utilisateur, canaux, contenu);
+}
 
 // Envoie un message sur les canaux demandes : l'email de l'utilisateur et/ou
 // chacun de ses fournisseurs mobiles actifs. Leve a la premiere erreur.
@@ -86,7 +103,7 @@ export async function traiterNotificationsDues() {
     }
 
     try {
-      await envoyerSurCanaux(utilisateur, notif.canaux, { titre, message });
+      await notifier(utilisateur, notif.canaux, { titre, message }, `scolaire:notification:${notif.id}`);
 
       await prisma.notification.update({
         where: { id: notif.id },
@@ -150,7 +167,12 @@ async function traiterRappelsPersonnalises() {
     const message = [rappel.matiere?.nom, rappel.description].filter(Boolean).join(" — ") || rappel.titre;
 
     try {
-      await envoyerSurCanaux(utilisateur, utilisateur.canauxDevoirParDefaut, { titre, message });
+      await notifier(
+        utilisateur,
+        utilisateur.canauxDevoirParDefaut,
+        { titre, message },
+        `scolaire:rappel:${rappel.id}:${cleJour}`,
+      );
       await prisma.rappel.update({ where: { id: rappel.id }, data: { dernierEnvoiJour: cleJour } });
       envoyes++;
     } catch (e) {
